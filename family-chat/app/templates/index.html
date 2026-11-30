@@ -4,6 +4,24 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Family Chat</title>
+
+    <!-- The optional Christmas theme is a per-person choice, saved in this
+         browser under the person's user id (a shared family tablet has
+         one localStorage for everyone). Set here, before anything paints,
+         so the page doesn't flash the plain theme first. -->
+    <script>
+        try {
+            (function () {
+                var id = {{ auto_user_id|tojson }} || '';
+                if (localStorage.getItem('holidayTheme:' + id) === 'christmas') {
+                    document.documentElement.setAttribute('data-holiday', 'christmas');
+                }
+                if (localStorage.getItem('holidaySnow:' + id) === 'off') {
+                    document.documentElement.setAttribute('data-snow', 'off');
+                }
+            })();
+        } catch (e) { /* storage blocked: plain theme */ }
+    </script>
     
     <!-- Socket.IO (required for chat) -->
     <script>
@@ -440,6 +458,20 @@
                             <p style="font-size: 12px; color: var(--text-muted); margin-top: 12px;">
                                 All optional. Anything you add here is shown to everyone in the chat when they click your name.
                                 Clear a field and save to stop sharing it.
+                            </p>
+                        </div>
+                        <div class="settings-section">
+                            <label class="form-label">Appearance</label>
+                            <label class="settings-toggle-label">
+                                <input type="checkbox" id="christmasThemeToggle" onchange="setChristmasTheme(this.checked)">
+                                🎄 Christmas theme
+                            </label>
+                            <label class="settings-toggle-label" id="christmasSnowRow" style="margin-top: 10px;">
+                                <input type="checkbox" id="christmasSnowToggle" onchange="setChristmasSnow(this.checked)">
+                                ❄️ Falling snow
+                            </label>
+                            <p style="font-size: 12px; color: var(--text-muted); margin-top: 12px;">
+                                Festive colors, twinkling lights and snow. Only changes how the chat looks for you, on this device.
                             </p>
                         </div>
                     </div>

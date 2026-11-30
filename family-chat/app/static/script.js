@@ -3708,6 +3708,98 @@ function switchSettingsTab(tab) {
     if (tab === 'channels') loadChannelsSettings();
 }
 
+// ===== Optional Christmas theme =====
+// A per-person choice, saved in this browser under the person's user id
+// for the same shared-tablet reason as the drafts above. The inline
+// script in index.html's <head> applies it before the page paints; these
+// keep it in step when it's switched in Settings.
+function holidayStorageKey(name) {
+    return `${name}:${window.AUTO_CHAT_USER_ID || ''}`;
+}
+
+function isChristmasThemeOn() {
+    return document.documentElement.getAttribute('data-holiday') === 'christmas';
+}
+
+function isHolidaySnowOn() {
+    return document.documentElement.getAttribute('data-snow') !== 'off';
+}
+
+function setChristmasTheme(on) {
+    const root = document.documentElement;
+    if (on) root.setAttribute('data-holiday', 'christmas');
+    else root.removeAttribute('data-holiday');
+    try {
+        if (on) localStorage.setItem(holidayStorageKey('holidayTheme'), 'christmas');
+        else localStorage.removeItem(holidayStorageKey('holidayTheme'));
+    } catch (e) { /* storage blocked: still applies until reload */ }
+    syncHolidaySettings();
+    renderHolidaySnow();
+}
+
+function setChristmasSnow(on) {
+    const root = document.documentElement;
+    if (on) root.removeAttribute('data-snow');
+    else root.setAttribute('data-snow', 'off');
+    try {
+        if (on) localStorage.removeItem(holidayStorageKey('holidaySnow'));
+        else localStorage.setItem(holidayStorageKey('holidaySnow'), 'off');
+    } catch (e) { /* storage blocked */ }
+    renderHolidaySnow();
+}
+
+function syncHolidaySettings() {
+    const theme = document.getElementById('christmasThemeToggle');
+    const snow = document.getElementById('christmasSnowToggle');
+    const snowRow = document.getElementById('christmasSnowRow');
+    const on = isChristmasThemeOn();
+    if (theme) theme.checked = on;
+    if (snow) {
+        snow.checked = isHolidaySnowOn();
+        snow.disabled = !on;
+    }
+    if (snowRow) snowRow.style.opacity = on ? '' : '0.5';
+}
+
+// Adds or removes the snow layer. The flakes are plain spans animated
+// by CSS (see .holiday-snow in style.css), each with its own random
+// position, size, speed and sway so they don't fall in lockstep.
+function renderHolidaySnow() {
+    const existing = document.getElementById('holidaySnow');
+    const want = isChristmasThemeOn() && isHolidaySnowOn();
+    if (!want) {
+        if (existing) existing.remove();
+        return;
+    }
+    if (existing) return;
+    const layer = document.createElement('div');
+    layer.id = 'holidaySnow';
+    layer.className = 'holiday-snow';
+    layer.setAttribute('aria-hidden', 'true');
+    const count = window.innerWidth < 600 ? 24 : 40;
+    for (let i = 0; i < count; i++) {
+        const flake = document.createElement('span');
+        const size = 2 + Math.random() * 4;
+        const duration = 9 + Math.random() * 10;
+        flake.style.left = `${Math.random() * 100}%`;
+        flake.style.width = `${size}px`;
+        flake.style.height = `${size}px`;
+        flake.style.opacity = (0.5 + Math.random() * 0.45).toFixed(2);
+        flake.style.animationDuration = `${duration.toFixed(1)}s`;
+        // A negative delay starts each flake part-way down, so the screen
+        // isn't empty for the first few seconds.
+        flake.style.animationDelay = `${(-Math.random() * duration).toFixed(1)}s`;
+        flake.style.setProperty('--sway', `${Math.round(Math.random() * 60 - 30)}px`);
+        layer.appendChild(flake);
+    }
+    document.body.appendChild(layer);
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    syncHolidaySettings();
+    renderHolidaySnow();
+});
+
 function openMySettings() {
     const modal = document.getElementById('settingsModal');
     if (modal) modal.classList.remove('hidden');
@@ -3716,6 +3808,7 @@ function openMySettings() {
     // tab was open last — predictable beats clever here, and the other
     // tabs are one click away regardless.
     switchSettingsTab('profile');
+    syncHolidaySettings();
 
     fetch(apiUrl('/api/me'))
         .then(r => r.json())

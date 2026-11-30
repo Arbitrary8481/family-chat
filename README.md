@@ -101,6 +101,7 @@ Family Chat is a Home Assistant app that provides a self-hosted, real-time messa
 | **Display Names** | Set a custom name separate from your Home Assistant username |
 | **Profile Cards** | Optionally share your birthdate, anniversary and phone number from Settings. Click anyone's name in the chat to see what they've shared, with a tap-to-call phone number and, if Home Assistant knows where they are, a "Where am I?" button that shows their location on a map, right over the chat |
 | **Light/Dark Theme** | Choose the app's color scheme with the `theme` option (see [Configuration](#configuration)) |
+| **Christmas Theme** | Optional festive colors, twinkling lights and falling snow, turned on by each person in Settings → Profile → Appearance |
 | **Custom Chat Name** | Rebrand the chat to match your family name |
 | **Collapsible Sidebars** | Hide the channel list for more space |
 
@@ -491,6 +492,7 @@ See [CHANGELOG.md](family-chat/CHANGELOG.md) for detailed version history.
 
 **Recent Highlights:**
 
+- **v2.58.0** — An optional Christmas theme with twinkling lights and falling snow, turned on per person in Settings
 - **v2.57.1** — Pinch, double-tap and drag to zoom into photos in the image viewer, including in the Home Assistant app
 - **v2.57.0** — Home Assistant 2026.11 updates: notify entities (Telegram bot, Discord) for notifications, a warning when your notification device is gone, and calendar groups and read-only calendars handled properly
 - **v2.56.3** — Previews for YouTube channel and live links, and a fix for web pages that could slow the server down

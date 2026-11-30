@@ -3011,3 +3011,135 @@ body {
         touch-action: manipulation;
     }
 }
+
+/* ===== Optional Christmas theme =====
+   Turned on per person in Settings → Profile → Appearance, which sets
+   data-holiday="christmas" on <html> (see the inline script in
+   index.html's <head>). It sits on top of whichever dark/light theme
+   the app is set to and only overrides colors plus adds decorations.
+   The accent is pine green, not red, so ordinary buttons don't start
+   looking like the red delete/danger buttons; red is kept for trim. */
+[data-holiday="christmas"] {
+    --bg-primary: #2b3631;
+    --bg-secondary: #232d29;
+    --bg-tertiary: #1a2320;
+    --bg-floating: #141b18;
+    --bg-accent: #1f8a4c;
+    --bg-accent-hover: #186f3d;
+    --bg-modifier-hover: rgba(90, 120, 100, 0.3);
+    --bg-modifier-active: rgba(90, 120, 100, 0.45);
+    --text-link: #f2c94c;
+    --holiday-red: #d7263d;
+    --holiday-gold: #f2c94c;
+    --holiday-green: #2fb463;
+    --holiday-blue: #4aa8ff;
+}
+
+[data-theme="light"][data-holiday="christmas"] {
+    --bg-primary: #fffdf7;
+    --bg-secondary: #f4efe3;
+    --bg-tertiary: #e7dfcc;
+    --bg-floating: #fffdf7;
+    --bg-accent: #1b7a43;
+    --bg-accent-hover: #156436;
+    --bg-modifier-hover: rgba(27, 122, 67, 0.1);
+    --bg-modifier-active: rgba(27, 122, 67, 0.2);
+    --text-link: #0b6bb8;
+    --holiday-gold: #d4a017;
+}
+
+/* A string of lights along the bottom of both headers. Two layers of
+   bulbs in alternating colors twinkle out of step with each other. */
+[data-holiday="christmas"] .server-header,
+[data-holiday="christmas"] .chat-header {
+    position: relative;
+    border-bottom: 2px solid var(--holiday-red);
+}
+
+[data-holiday="christmas"] .server-header::before,
+[data-holiday="christmas"] .server-header::after,
+[data-holiday="christmas"] .chat-header::before,
+[data-holiday="christmas"] .chat-header::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -7px;
+    height: 10px;
+    pointer-events: none;
+    z-index: 1;
+    animation: holiday-twinkle 1.6s ease-in-out infinite alternate;
+}
+
+[data-holiday="christmas"] .server-header::before,
+[data-holiday="christmas"] .chat-header::before {
+    background:
+        radial-gradient(circle at 50% 40%, var(--holiday-red) 0 3px, transparent 3.5px) 6px 0 / 48px 10px repeat-x,
+        radial-gradient(circle at 50% 40%, var(--holiday-gold) 0 3px, transparent 3.5px) 30px 0 / 48px 10px repeat-x;
+}
+
+[data-holiday="christmas"] .server-header::after,
+[data-holiday="christmas"] .chat-header::after {
+    background:
+        radial-gradient(circle at 50% 40%, var(--holiday-green) 0 3px, transparent 3.5px) 18px 0 / 48px 10px repeat-x,
+        radial-gradient(circle at 50% 40%, var(--holiday-blue) 0 3px, transparent 3.5px) 42px 0 / 48px 10px repeat-x;
+    animation-delay: -0.8s;
+}
+
+@keyframes holiday-twinkle {
+    from { opacity: 0.45; }
+    to   { opacity: 1; }
+}
+
+[data-holiday="christmas"] .server-header h3::after {
+    content: "🎄";
+    margin-left: 6px;
+}
+
+/* Snow. A fixed layer of a few dozen flakes moved only with CSS
+   transforms (cheap even on an older tablet; browsers pause it in a
+   hidden tab). pointer-events: none so it can never swallow a tap
+   meant for a message or button, and z-index 800 keeps it under the
+   profile card (900), modals (1000) and the image viewer (2000). */
+.holiday-snow {
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 800;
+}
+
+.holiday-snow span {
+    position: absolute;
+    top: -12px;
+    border-radius: 50%;
+    background: #fff;
+    opacity: 0.85;
+    will-change: transform;
+    animation-name: holiday-snowfall;
+    animation-timing-function: linear;
+    animation-iteration-count: infinite;
+}
+
+[data-theme="light"] .holiday-snow span {
+    background: #b9cfe0;
+}
+
+@keyframes holiday-snowfall {
+    0%   { transform: translate3d(0, 0, 0); }
+    50%  { transform: translate3d(var(--sway, 20px), 55vh, 0); }
+    100% { transform: translate3d(0, 110vh, 0); }
+}
+
+/* No falling snow or twinkling for people who've asked their device
+   for less motion; the colors and lights stay. */
+@media (prefers-reduced-motion: reduce) {
+    .holiday-snow { display: none; }
+    [data-holiday="christmas"] .server-header::before,
+    [data-holiday="christmas"] .server-header::after,
+    [data-holiday="christmas"] .chat-header::before,
+    [data-holiday="christmas"] .chat-header::after {
+        animation: none;
+        opacity: 1;
+    }
+}

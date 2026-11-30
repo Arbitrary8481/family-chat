@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.58.0
+
+### Added
+- **An optional Christmas theme.** Turn it on in Settings → Profile → Appearance. It adds pine-green and cream colors over your dark or light theme, a string of twinkling lights along the top of the chat and channel list, a 🎄 by the chat's name, and gently falling snow. Snow has its own switch if you'd like the colors without it, and it never gets in the way of tapping messages or buttons.
+- It's a choice for each person on each device. Turning it on for yourself on the family tablet doesn't turn it on for anyone else who uses the tablet.
+- If your device is set to reduce motion, the snow and the twinkling are left out and the colors and lights stay.
+
 ## 2.57.1
 
 ### Fixed
