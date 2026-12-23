@@ -317,6 +317,22 @@ function initializeChat() {
     
     socket.on('new_message', function(data) {
         const container = document.getElementById('messagesContainer');
+
+        // Looking at a window of older messages (after a jump): the newest
+        // ones aren't loaded, so appending this would leave a gap. Count it
+        // on the scroll-to-bottom button instead, which loads the newest
+        // page. Your own message takes you there, so you see it sent.
+        if (historyLoadState.hasNewer && data.channel === currentChannel) {
+            if (data.sender_id && data.sender_id === window.AUTO_CHAT_USER_ID) {
+                switchChannel(currentChannel);
+            } else {
+                unseenMessageCount++;
+                updateScrollToBottomBadge();
+                updateScrollToBottomButton();
+            }
+            return;
+        }
+
         const wasNearBottom = isNearBottom(container);
 
         addMessage(data);
@@ -387,6 +403,11 @@ function initializeChat() {
     // on screen.
     socket.on('message_moved_in', function(data) {
         const container = document.getElementById('messagesContainer');
+        // Outside the run of messages that's loaded (newer than the last
+        // one while looking at older messages after a jump, or older than
+        // the first while there's older history not yet loaded): inserting
+        // it would leave a gap. It'll be there when that part loads.
+        if (data.channel === currentChannel && isOutsideLoadedRange(data)) return;
         const wasNearBottom = isNearBottom(container);
 
         addMessage(data, 'sorted');
@@ -1166,6 +1187,7 @@ function clearTypingIndicatorState() {
 // comes back oldest-first (see get_messages() server-side), so that's
 // reliably the oldest message currently in the DOM.
 const HISTORY_PAGE_SIZE = 100; // must match get_messages()'s own default limit server-side
+const JUMP_WINDOW_MESSAGES = 30; // must match JUMP_WINDOW_MESSAGES server-side
 let historyLoadState = { loading: false, hasMore: true, oldestId: null };
 
 function showHistoryLoadingIndicator(show) {
@@ -1193,10 +1215,14 @@ function loadOlderMessages() {
     if (historyLoadState.loading || !historyLoadState.hasMore || historyLoadState.oldestId === null) return;
     historyLoadState.loading = true;
     showHistoryLoadingIndicator(true);
+    const seq = channelSwitchSeq;
 
     fetch(apiUrl(`/api/messages?channel=${currentChannel}&before_id=${historyLoadState.oldestId}&_=${Date.now()}`))
         .then(r => r.json())
         .then(messages => {
+            // The channel was switched or reloaded (say, by a jump) while
+            // this was loading: these belong to what was there before.
+            if (seq !== channelSwitchSeq) return;
             // Removed here, before any prepending — not in .finally(),
             // since .finally() runs after this .then() body, which would
             // leave the indicator sitting at the top *during* the prepend
@@ -1246,8 +1272,48 @@ function loadOlderMessages() {
             showHistoryLoadingIndicator(false);
         })
         .finally(() => {
-            historyLoadState.loading = false;
+            if (seq === channelSwitchSeq) historyLoadState.loading = false;
         });
+}
+
+// The other direction, used only after a jump to an older message: the
+// view is a window that doesn't reach the newest message yet
+// (historyLoadState.hasNewer), and scrolling down near its end loads the
+// next page of newer messages. A short page means it's caught up with
+// the newest, and the chat goes back to taking live messages.
+function loadNewerMessages() {
+    const state = historyLoadState;
+    if (state.loadingNewer || !state.hasNewer || state.newestId === null) return;
+    state.loadingNewer = true;
+    const seq = channelSwitchSeq;
+
+    fetch(apiUrl(`/api/messages?channel=${currentChannel}&after_id=${state.newestId}&_=${Date.now()}`))
+        .then(r => r.json())
+        .then(messages => {
+            if (seq !== channelSwitchSeq) return;
+            // Appended below what's on screen, so the view doesn't move.
+            messages.forEach(msg => addMessage(msg));
+            if (messages.length > 0) state.newestId = messages[messages.length - 1].id;
+            state.hasNewer = messages.length >= HISTORY_PAGE_SIZE;
+            updateScrollToBottomButton();
+        })
+        .catch(err => console.error('Failed to load newer messages:', err))
+        .finally(() => {
+            if (seq === channelSwitchSeq) state.loadingNewer = false;
+        });
+}
+
+// Whether a message falls outside the run of messages currently loaded,
+// in the same timestamp-then-id order the chat is sorted by.
+function isOutsideLoadedRange(data) {
+    const messages = document.querySelectorAll('#messagesContainer .message');
+    if (!messages.length) return false;
+    const before = (aTs, aId, bTs, bId) => (aTs < bTs) || (aTs === bTs && Number(aId) < Number(bId));
+    const first = messages[0].dataset;
+    const last = messages[messages.length - 1].dataset;
+    if (historyLoadState.hasNewer && before(last.timestamp, last.id, data.timestamp, data.id)) return true;
+    if (historyLoadState.hasMore && before(data.timestamp, data.id, first.timestamp, first.id)) return true;
+    return false;
 }
 
 // Consecutive messages from the same sender, close enough together in
@@ -2547,10 +2613,10 @@ function insertEmoji(emoji) {
 // current by then.
 let channelSwitchSeq = 0;
 
-// throughId (optional): load every message from that one through the
-// newest, not just the newest page, so a jump from search or the
-// pinned list can reach a message further back (see jumpToMessage()).
-function switchChannel(slug, onLoaded, throughId) {
+// aroundId (optional): load a window of messages either side of that
+// one instead of the newest page, for a jump from search, the pinned
+// list or a reply's quote (see jumpToMessage()).
+function switchChannel(slug, onLoaded, aroundId) {
     const seq = ++channelSwitchSeq;
     document.querySelectorAll('.channel').forEach(c => {
         c.classList.toggle('active', c.dataset.channel === slug);
@@ -2620,12 +2686,12 @@ function switchChannel(slug, onLoaded, throughId) {
     // trigger loadOlderMessages() using the *previous* channel's
     // oldestId against a container that no longer holds any of its
     // messages.
-    historyLoadState = { loading: false, hasMore: false, oldestId: null };
+    historyLoadState = { loading: false, hasMore: false, oldestId: null, loadingNewer: false, hasNewer: false, newestId: null };
 
     if (socket) socket.emit('join', {room: currentChannel});
 
-    const through = throughId ? `&through_id=${encodeURIComponent(throughId)}` : '';
-    fetch(apiUrl(`/api/messages?channel=${currentChannel}${through}&_=${Date.now()}`))
+    const around = aroundId ? `&around_id=${encodeURIComponent(aroundId)}` : '';
+    fetch(apiUrl(`/api/messages?channel=${currentChannel}${around}&_=${Date.now()}`))
         .then(r => r.json())
         .then(messages => {
             // A newer switchChannel() call has since started — this
@@ -2637,21 +2703,42 @@ function switchChannel(slug, onLoaded, throughId) {
             // Same reasoning as initializeChat()'s equivalent — this
             // channel's own "load older" cursor, freshly established
             // for whatever just got loaded here.
-            historyLoadState = {
-                loading: false,
-                // >=, not ===: a jump's through_id load can return more
-                // than one page. At worst this costs one empty fetch.
-                hasMore: messages.length >= HISTORY_PAGE_SIZE,
-                oldestId: messages.length > 0 ? messages[0].id : null,
-            };
+            // A jump's window: the server sends up to JUMP_WINDOW_MESSAGES
+            // either side of the target, so where the target sits says
+            // whether there's more history above and below it. If the
+            // target wasn't in this channel, it sent the newest page.
+            const targetIndex = aroundId ? messages.findIndex(m => m.id === Number(aroundId)) : -1;
+            if (targetIndex >= 0) {
+                historyLoadState = {
+                    loading: false,
+                    hasMore: targetIndex >= JUMP_WINDOW_MESSAGES,
+                    oldestId: messages[0].id,
+                    loadingNewer: false,
+                    hasNewer: messages.length - targetIndex - 1 >= JUMP_WINDOW_MESSAGES,
+                    newestId: messages[messages.length - 1].id,
+                };
+                // "Welcome to #channel" belongs above the very first
+                // message, not above a window from the middle.
+                if (historyLoadState.hasMore) {
+                    const welcome = container && container.querySelector('.welcome-message');
+                    if (welcome) welcome.remove();
+                }
+            } else {
+                historyLoadState = {
+                    loading: false,
+                    hasMore: messages.length === HISTORY_PAGE_SIZE,
+                    oldestId: messages.length > 0 ? messages[0].id : null,
+                    loadingNewer: false,
+                    hasNewer: false,
+                    newestId: messages.length > 0 ? messages[messages.length - 1].id : null,
+                };
+            }
+            updateScrollToBottomButton();
             if (onLoaded) {
-                // Jumping to a specific message (e.g. from search) — scroll
-                // there first, then let the caller's own scroll-into-view
-                // take over. Using the robust/image-aware scroll here could
-                // yank the view back down to the bottom later if an image
-                // above the target message finishes loading after we've
-                // already landed on it.
-                scrollToBottom();
+                // A jump scrolls to its own message (see jumpToMessage()).
+                // If that message wasn't found the newest page was loaded,
+                // so start at the bottom as usual.
+                if (targetIndex < 0) scrollToBottom();
                 onLoaded();
             } else {
                 scrollToBottomRobust();
@@ -2733,14 +2820,14 @@ function revealMessage(el, smooth) {
     setTimeout(() => el.classList.remove('highlight-flash'), 2000);
 }
 
-// Takes you to a message from search or the pinned list. Only the newest
-// page of a channel is loaded normally, so this used to find nothing for
-// anything older and leave you at the bottom of the chat. If the message
-// is already on screen (say you'd scrolled up to it) it just scrolls
-// there; otherwise it reloads the channel with everything from that
-// message through the newest (?through_id=, see the server's
-// limit_through_message()), so the chat is still one unbroken run that
-// new messages keep appending to.
+// Takes you to a message from search, the pinned list or a reply's quote.
+// Only the newest page of a channel is loaded normally, so this used to
+// find nothing for anything older and leave you at the bottom of the
+// chat. If the message is already on screen (say you'd scrolled up to
+// it) it just scrolls there; otherwise it loads a window of messages
+// either side of it (?around_id=, see the server's
+// get_messages_around()), however far back it is. Scrolling up or down
+// from there loads more (loadOlderMessages() / loadNewerMessages()).
 //
 // followMove: when the message isn't in that channel, ask the server
 // where it is now (it may have been moved since) and try there, once.
@@ -2752,7 +2839,7 @@ function jumpToMessage(channel, messageId, followMove = true) {
             return;
         }
     }
-    const notFound = () => alert("Couldn't find that message. It may have been deleted, or it's too far back to jump to.");
+    const notFound = () => alert("Couldn't find that message. It may have been deleted.");
     switchChannel(channel, () => {
         const el = findLoadedMessage(messageId);
         if (el) {
@@ -5328,6 +5415,11 @@ document.addEventListener('DOMContentLoaded', () => {
         if (messagesContainer.scrollTop < 150) {
             loadOlderMessages();
         }
+        // After a jump: near the end of the loaded window, load newer.
+        if (historyLoadState.hasNewer &&
+            messagesContainer.scrollHeight - messagesContainer.scrollTop - messagesContainer.clientHeight < 150) {
+            loadNewerMessages();
+        }
     });
 });
 
@@ -5342,6 +5434,11 @@ let unseenMessageCount = 0;
 const SCROLL_BOTTOM_THRESHOLD = 80; // px of slack still counted as "at the bottom"
 
 function isNearBottom(container) {
+    // While looking at older messages after a jump, the end of what's
+    // loaded isn't the end of the chat. Treating it as "not at the bottom"
+    // keeps every stick-to-bottom path (reactions, previews, images) from
+    // pulling the view down, and keeps the scroll-to-bottom button shown.
+    if (historyLoadState.hasNewer) return false;
     if (!container) return true;
     return container.scrollHeight - container.scrollTop - container.clientHeight <= SCROLL_BOTTOM_THRESHOLD;
 }
@@ -5372,6 +5469,12 @@ function updateScrollToBottomBadge() {
 }
 
 function jumpToBottom() {
+    // Looking at older messages after a jump: load the newest page,
+    // which lands at the bottom (and resets the count below).
+    if (historyLoadState.hasNewer) {
+        switchChannel(currentChannel);
+        return;
+    }
     scrollToBottom();
     unseenMessageCount = 0;
     updateScrollToBottomBadge();

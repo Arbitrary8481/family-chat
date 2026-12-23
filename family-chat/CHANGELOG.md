@@ -2,9 +2,14 @@
 
 ## 2.58.2
 
+### Changed
+- **Jumping to a message has no limit on how far back it can go, and is quick however far back that is.** Clicking a search result or a pinned message now loads just the 30 messages before and after it, instead of everything from it to the newest. Scroll up or down from there and more load as you go. 2.58.1 could only reach 1,000 messages back and took a few seconds that far back on a phone.
+- **While you're looking at older messages after a jump**, new messages from others don't appear in the middle of what you're reading. They're counted on the scroll-to-bottom button, which takes you to the newest messages. If you send a message yourself, the chat goes to the newest so you can see it.
+
 ### Fixed
-- **Tapping the quote in a reply takes you to the original message, however far back it is.** It used to do nothing at all if the original was older than the newest 100 messages. It now loads back to it, the same way search results and pinned messages do since 2.58.1.
-- **Jumps follow a message that's been moved.** If the original of a reply (or a search result or pinned message) has since been moved to another channel, the jump now goes to that channel instead of saying it couldn't be found.
+- **Tapping the quote in a reply takes you to the original message, however far back it is.** It used to do nothing at all if the original was older than the newest 100 messages.
+- **Jumps follow a message that's been moved.** If the original of a reply, a search result or a pinned message has since been moved to another channel, the jump goes to that channel instead of saying it couldn't be found.
+- **Loading older messages could skip or repeat a message moved in from another channel.** Pages now follow the same order the chat is shown in.
 
 ## 2.58.1
 

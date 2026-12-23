@@ -492,7 +492,7 @@ See [CHANGELOG.md](family-chat/CHANGELOG.md) for detailed version history.
 
 **Recent Highlights:**
 
-- **v2.58.2** — Tapping a reply's quote takes you to the original message, even far back or moved to another channel
+- **v2.58.2** — Jumps from search, pins and reply quotes reach any message, however far back, loading more as you scroll
 - **v2.58.1** — Clicking a search result or a pinned message takes you to it, however far back it is
 - **v2.58.0** — An optional Christmas theme with twinkling lights and falling snow, turned on per person in Settings
 - **v2.57.1** — Pinch, double-tap and drag to zoom into photos in the image viewer, including in the Home Assistant app

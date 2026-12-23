@@ -1255,57 +1255,76 @@ def delete_channel(slug):
     # re-creating a channel with the same slug would bring them back.
     return True, None
 
-# Jumping to a message from search or the pinned list needs everything
-# from that message through the newest one loaded, so the chat stays one
-# unbroken run that live messages can keep appending to. This is how
-# many of the newest messages that takes, plus a few above the target
-# for context, as a limit for get_messages(), counted in the same
-# timestamp-then-id order get_messages() sorts by. None if the message
-# isn't in that channel; capped so a jump years back can't load the
-# whole history at once (the client says so if the target misses out).
-JUMP_CONTEXT_MESSAGES = 20
-JUMP_MAX_MESSAGES = 1000
+# Jumping to a message (from search, the pinned list or a reply's quote)
+# loads a window of JUMP_WINDOW_MESSAGES on either side of it, rather
+# than everything from it through the newest message: however far back
+# it is, the jump costs the same. The client loads more in either
+# direction as the person scrolls (before_id / after_id).
+JUMP_WINDOW_MESSAGES = 30
 
-def limit_through_message(channel, message_id):
+def get_messages_around(channel, message_id, window=JUMP_WINDOW_MESSAGES):
+    """Up to `window` messages before message_id, the message itself, and
+    up to `window` after it, oldest first. None if it isn't in that
+    channel."""
     conn = sqlite3.connect(DB_PATH)
     try:
-        c = conn.cursor()
-        c.execute('SELECT timestamp FROM messages WHERE id = ? AND channel = ?', (message_id, channel))
-        row = c.fetchone()
-        if not row:
-            return None
-        c.execute('''SELECT COUNT(*) FROM messages
-                     WHERE channel = ? AND (timestamp > ? OR (timestamp = ? AND id >= ?))''',
-                  (channel, row[0], row[0], message_id))
-        newer_inclusive = c.fetchone()[0]
+        row = conn.execute('SELECT 1 FROM messages WHERE id = ? AND channel = ?',
+                           (message_id, channel)).fetchone()
     finally:
         conn.close()
-    return max(100, min(newer_inclusive + JUMP_CONTEXT_MESSAGES, JUMP_MAX_MESSAGES))
+    if not row:
+        return None
+    older = get_messages(limit=window, channel=channel, before_id=message_id)
+    rest = get_messages(limit=window + 1, channel=channel, after_id=message_id, include_anchor=True)
+    return older + rest
 
-def get_messages(limit=100, channel='general', before_id=None):
+def get_messages(limit=100, channel='general', before_id=None, after_id=None, include_anchor=False):
     conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
-    # before_id (an existing message's id) is how "load older history"
-    # asks for the next page — a cursor into the id sequence rather than
-    # an offset, since an offset would silently skip or repeat messages
-    # if new ones get sent while someone's scrolling back through
-    # history. Ordering (and pagination) both key off timestamp, but
-    # ties are broken by id so two messages saved in the same instant
-    # never land on the wrong side of a page boundary.
+    # before_id / after_id (an existing message's id) are how "load older"
+    # and "load newer" ask for the next page: a cursor rather than an
+    # offset, since an offset would silently skip or repeat messages if
+    # new ones get sent while someone's scrolling. Ordering (and so
+    # paging) keys off timestamp, with ties broken by id so two messages
+    # saved in the same instant never land on the wrong side of a page
+    # boundary; the cursor compares on that same (timestamp, id) pair,
+    # looked up from the anchor message. A message moved in from another
+    # channel can have an id out of step with its timestamp, so comparing
+    # ids alone (as before_id used to) could skip or repeat it.
+    # include_anchor: with after_id, include the anchor message itself.
+    select = '''SELECT m.*, ua.alias as current_alias, av.avatar_url
+                  FROM messages m
+                  LEFT JOIN user_aliases ua ON ua.user_id = m.sender_id
+                  LEFT JOIN user_avatars av ON av.user_id = m.sender_id
+                  WHERE m.channel = ?'''
+    ascending = False
+    anchor_id = before_id if before_id is not None else after_id
+    anchor_ts = None
+    if anchor_id is not None:
+        row = c.execute('SELECT timestamp FROM messages WHERE id = ?', (anchor_id,)).fetchone()
+        anchor_ts = row[0] if row else None
     if before_id is not None:
-        c.execute('''SELECT m.*, ua.alias as current_alias, av.avatar_url
-                     FROM messages m
-                     LEFT JOIN user_aliases ua ON ua.user_id = m.sender_id
-                     LEFT JOIN user_avatars av ON av.user_id = m.sender_id
-                     WHERE m.channel = ? AND m.id < ?
-                     ORDER BY m.timestamp DESC, m.id DESC LIMIT ?''', (channel, before_id, limit))
+        if anchor_ts is None:
+            # The anchor was deleted since the page was loaded: fall back
+            # to the id alone, which is how it worked before.
+            c.execute(select + ' AND m.id < ? ORDER BY m.timestamp DESC, m.id DESC LIMIT ?',
+                      (channel, before_id, limit))
+        else:
+            c.execute(select + ''' AND (m.timestamp < ? OR (m.timestamp = ? AND m.id < ?))
+                      ORDER BY m.timestamp DESC, m.id DESC LIMIT ?''',
+                      (channel, anchor_ts, anchor_ts, before_id, limit))
+    elif after_id is not None:
+        ascending = True
+        op = '>=' if include_anchor else '>'
+        if anchor_ts is None:
+            c.execute(select + f' AND m.id {op} ? ORDER BY m.timestamp ASC, m.id ASC LIMIT ?',
+                      (channel, after_id, limit))
+        else:
+            c.execute(select + f''' AND (m.timestamp > ? OR (m.timestamp = ? AND m.id {op} ?))
+                      ORDER BY m.timestamp ASC, m.id ASC LIMIT ?''',
+                      (channel, anchor_ts, anchor_ts, after_id, limit))
     else:
-        c.execute('''SELECT m.*, ua.alias as current_alias, av.avatar_url
-                     FROM messages m
-                     LEFT JOIN user_aliases ua ON ua.user_id = m.sender_id
-                     LEFT JOIN user_avatars av ON av.user_id = m.sender_id
-                     WHERE m.channel = ?
-                     ORDER BY m.timestamp DESC, m.id DESC LIMIT ?''', (channel, limit))
+        c.execute(select + ' ORDER BY m.timestamp DESC, m.id DESC LIMIT ?', (channel, limit))
     messages = c.fetchall()
 
     # Get columns
@@ -1379,7 +1398,7 @@ def get_messages(limit=100, channel='general', before_id=None):
                     msg['poll_votes'] = votes.get(msg['id'], {})
 
     conn.close()
-    return list(reversed(result))
+    return result if ascending else list(reversed(result))
 
 def get_poll_votes(c, message_ids):
     """{message_id: {option_index: [{'id', 'name'}, ...]}}, with each
@@ -2623,12 +2642,15 @@ def api_message_channel(message_id):
 def get_messages_api():
     channel = request.args.get('channel', 'general')
     before_id = request.args.get('before_id', type=int)
-    through_id = request.args.get('through_id', type=int)
-    if through_id is not None and before_id is None:
-        limit = limit_through_message(channel, through_id)
-        if limit is not None:
-            return jsonify(get_messages(limit=limit, channel=channel))
-    return jsonify(get_messages(channel=channel, before_id=before_id))
+    after_id = request.args.get('after_id', type=int)
+    around_id = request.args.get('around_id', type=int)
+    if around_id is not None:
+        window = get_messages_around(channel, around_id)
+        if window is not None:
+            return jsonify(window)
+        # Not in this channel (deleted or moved): the newest page, and
+        # the client looks for where it went.
+    return jsonify(get_messages(channel=channel, before_id=before_id, after_id=after_id))
 
 @app.route('/api/emojis')
 def get_emojis():
