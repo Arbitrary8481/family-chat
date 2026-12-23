@@ -2603,6 +2603,22 @@ def admin_import():
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
+# Which channel a message is in now. A jump to a message (a reply's
+# quote, a search result, a pin) uses this when the message isn't where
+# it was expected, because it has since been moved to another channel.
+# Every channel is open to everyone in the chat (search already covers
+# them all), so this reveals nothing new.
+@app.route('/api/message-channel/<int:message_id>')
+def api_message_channel(message_id):
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        row = conn.execute('SELECT channel FROM messages WHERE id = ?', (message_id,)).fetchone()
+    finally:
+        conn.close()
+    if not row:
+        return jsonify({'error': 'not found'}), 404
+    return jsonify({'channel': row[0]})
+
 @app.route('/api/messages')
 def get_messages_api():
     channel = request.args.get('channel', 'general')

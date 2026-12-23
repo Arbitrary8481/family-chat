@@ -79,6 +79,13 @@ class MessageJumpTests(unittest.TestCase):
     def test_unknown_or_other_channel_id_falls_back_to_the_newest_page(self):
         self.assertEqual(self.fetch(through_id=999999999), self.ids[-100:])
 
+    def test_message_channel_lookup(self):
+        client = server.app.test_client()
+        response = client.get(f"/api/message-channel/{self.ids[10]}")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), {"channel": CHANNEL})
+        self.assertEqual(client.get("/api/message-channel/999999999").status_code, 404)
+
     def test_the_load_is_capped(self):
         self.assertLessEqual(server.limit_through_message(CHANNEL, self.ids[0]),
                              server.JUMP_MAX_MESSAGES)

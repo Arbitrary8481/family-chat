@@ -831,23 +831,16 @@ function renderReplyPreview() {
     bar.classList.remove('hidden');
 }
 
-// Clicking a reply's quoted preview jumps to the original if it's
-// currently loaded on-screen — delegated (rather than an inline
-// onclick on every quote block) for the same reason .reaction pills
-// already are: quote blocks come and go with every message rendered,
-// a single document-level listener doesn't need re-attaching each time.
+// Clicking a reply's quoted preview jumps to the original — delegated
+// (rather than an inline onclick on every quote block) for the same
+// reason .reaction pills already are: quote blocks come and go with
+// every message rendered, a single document-level listener doesn't need
+// re-attaching each time. jumpToMessage() loads older history first if
+// the original is further back than what's on screen.
 document.addEventListener('click', (e) => {
     const quote = e.target.closest('.message-reply-quote');
-    if (!quote) return;
-    const targetId = quote.dataset.jumpTo;
-    const targetEl = document.querySelector(`.message[data-id="${targetId}"]`);
-    // Not currently loaded (older than the most recent 100 in this
-    // channel, or simply scrolled out and never rendered) — nothing
-    // to scroll to, so this is a silent no-op rather than an error.
-    if (!targetEl) return;
-    targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    targetEl.classList.add('highlight-flash');
-    setTimeout(() => targetEl.classList.remove('highlight-flash'), 2000);
+    if (!quote || !quote.dataset.jumpTo) return;
+    jumpToMessage(currentChannel, Number(quote.dataset.jumpTo));
 });
 
 // Opens the full-size viewer for a message's inline image, or a shared-
@@ -2748,7 +2741,10 @@ function revealMessage(el, smooth) {
 // message through the newest (?through_id=, see the server's
 // limit_through_message()), so the chat is still one unbroken run that
 // new messages keep appending to.
-function jumpToMessage(channel, messageId) {
+//
+// followMove: when the message isn't in that channel, ask the server
+// where it is now (it may have been moved since) and try there, once.
+function jumpToMessage(channel, messageId, followMove = true) {
     if (channel === currentChannel) {
         const el = findLoadedMessage(messageId);
         if (el) {
@@ -2756,14 +2752,27 @@ function jumpToMessage(channel, messageId) {
             return;
         }
     }
+    const notFound = () => alert("Couldn't find that message. It may have been deleted, or it's too far back to jump to.");
     switchChannel(channel, () => {
         const el = findLoadedMessage(messageId);
-        if (!el) {
-            alert("Couldn't find that message. It may have been deleted, or it's too far back to jump to.");
+        if (el) {
+            revealMessage(el, false);
+            keepMessageCenteredWhileImagesLoad(el);
             return;
         }
-        revealMessage(el, false);
-        keepMessageCenteredWhileImagesLoad(el);
+        if (!followMove) { notFound(); return; }
+        fetch(apiUrl(`/api/message-channel/${Number(messageId)}`))
+            .then(r => (r.ok ? r.json() : null))
+            .then(info => {
+                // They've gone to another channel while this was asked.
+                if (currentChannel !== channel) return;
+                if (info && info.channel && info.channel !== channel) {
+                    jumpToMessage(info.channel, messageId, false);
+                } else {
+                    notFound();
+                }
+            })
+            .catch(notFound);
     }, messageId);
 }
 

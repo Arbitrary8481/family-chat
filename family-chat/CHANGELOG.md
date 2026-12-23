@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.58.2
+
+### Fixed
+- **Tapping the quote in a reply takes you to the original message, however far back it is.** It used to do nothing at all if the original was older than the newest 100 messages. It now loads back to it, the same way search results and pinned messages do since 2.58.1.
+- **Jumps follow a message that's been moved.** If the original of a reply (or a search result or pinned message) has since been moved to another channel, the jump now goes to that channel instead of saying it couldn't be found.
+
 ## 2.58.1
 
 ### Fixed
