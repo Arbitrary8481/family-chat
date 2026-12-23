@@ -2554,7 +2554,10 @@ function insertEmoji(emoji) {
 // current by then.
 let channelSwitchSeq = 0;
 
-function switchChannel(slug, onLoaded) {
+// throughId (optional): load every message from that one through the
+// newest, not just the newest page, so a jump from search or the
+// pinned list can reach a message further back (see jumpToMessage()).
+function switchChannel(slug, onLoaded, throughId) {
     const seq = ++channelSwitchSeq;
     document.querySelectorAll('.channel').forEach(c => {
         c.classList.toggle('active', c.dataset.channel === slug);
@@ -2628,7 +2631,8 @@ function switchChannel(slug, onLoaded) {
 
     if (socket) socket.emit('join', {room: currentChannel});
 
-    fetch(apiUrl(`/api/messages?channel=${currentChannel}&_=${Date.now()}`))
+    const through = throughId ? `&through_id=${encodeURIComponent(throughId)}` : '';
+    fetch(apiUrl(`/api/messages?channel=${currentChannel}${through}&_=${Date.now()}`))
         .then(r => r.json())
         .then(messages => {
             // A newer switchChannel() call has since started — this
@@ -2642,7 +2646,9 @@ function switchChannel(slug, onLoaded) {
             // for whatever just got loaded here.
             historyLoadState = {
                 loading: false,
-                hasMore: messages.length === HISTORY_PAGE_SIZE,
+                // >=, not ===: a jump's through_id load can return more
+                // than one page. At worst this costs one empty fetch.
+                hasMore: messages.length >= HISTORY_PAGE_SIZE,
                 oldestId: messages.length > 0 ? messages[0].id : null,
             };
             if (onLoaded) {
@@ -2720,16 +2726,70 @@ function runSearch() {
 
 function jumpToSearchResult(m) {
     closeSearch();
-    switchChannel(m.channel, () => {
-        const el = document.querySelector(`[data-id="${m.id}"]`);
+    jumpToMessage(m.channel, m.id);
+}
+
+function findLoadedMessage(messageId) {
+    return document.querySelector(`#messagesContainer .message[data-id="${Number(messageId)}"]`);
+}
+
+// Centers a message on screen and flashes it.
+function revealMessage(el, smooth) {
+    el.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'center' });
+    el.classList.add('highlight-flash');
+    setTimeout(() => el.classList.remove('highlight-flash'), 2000);
+}
+
+// Takes you to a message from search or the pinned list. Only the newest
+// page of a channel is loaded normally, so this used to find nothing for
+// anything older and leave you at the bottom of the chat. If the message
+// is already on screen (say you'd scrolled up to it) it just scrolls
+// there; otherwise it reloads the channel with everything from that
+// message through the newest (?through_id=, see the server's
+// limit_through_message()), so the chat is still one unbroken run that
+// new messages keep appending to.
+function jumpToMessage(channel, messageId) {
+    if (channel === currentChannel) {
+        const el = findLoadedMessage(messageId);
         if (el) {
-            el.scrollIntoView({behavior: 'smooth', block: 'center'});
-            el.classList.add('highlight-flash');
-            setTimeout(() => el.classList.remove('highlight-flash'), 2000);
+            revealMessage(el, true);
+            return;
         }
-        // Older messages beyond the most recent 100 in a channel aren't
-        // loaded yet — there's no "load more history" yet, so very old
-        // results land you on the channel but won't auto-scroll to it.
+    }
+    switchChannel(channel, () => {
+        const el = findLoadedMessage(messageId);
+        if (!el) {
+            alert("Couldn't find that message. It may have been deleted, or it's too far back to jump to.");
+            return;
+        }
+        revealMessage(el, false);
+        keepMessageCenteredWhileImagesLoad(el);
+    }, messageId);
+}
+
+// Photos and avatars above the message finish loading after the jump and
+// push it down out of view (iOS Safari doesn't keep the view anchored the
+// way other browsers do). For a short while, re-center it as each one
+// loads, unless the person has started scrolling themselves.
+function keepMessageCenteredWhileImagesLoad(el) {
+    const container = document.getElementById('messagesContainer');
+    if (!container) return;
+    const until = Date.now() + 3000;
+    let userMoved = false;
+    const stop = () => { userMoved = true; };
+    container.addEventListener('touchstart', stop, { once: true, passive: true });
+    container.addEventListener('wheel', stop, { once: true, passive: true });
+    container.addEventListener('keydown', stop, { once: true });
+    const recenter = () => {
+        if (!userMoved && Date.now() < until && el.isConnected) {
+            el.scrollIntoView({ behavior: 'auto', block: 'center' });
+        }
+    };
+    container.querySelectorAll('img').forEach(img => {
+        if (!img.complete) {
+            img.addEventListener('load', recenter, { once: true });
+            img.addEventListener('error', recenter, { once: true });
+        }
     });
 }
 
@@ -2833,14 +2893,7 @@ function loadPinnedMessages() {
 
 function jumpToPinnedMessage(messageId) {
     closePinnedMessages();
-    const el = document.querySelector(`.message[data-id="${messageId}"]`);
-    if (el) {
-        el.scrollIntoView({behavior: 'smooth', block: 'center'});
-        el.classList.add('highlight-flash');
-        setTimeout(() => el.classList.remove('highlight-flash'), 2000);
-    }
-    // Older than what's currently loaded in this channel simply won't
-    // be found — same limitation jumpToSearchResult() already has.
+    jumpToMessage(currentChannel, messageId);
 }
 
 // --- Calendar ---

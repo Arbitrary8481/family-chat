@@ -1255,6 +1255,33 @@ def delete_channel(slug):
     # re-creating a channel with the same slug would bring them back.
     return True, None
 
+# Jumping to a message from search or the pinned list needs everything
+# from that message through the newest one loaded, so the chat stays one
+# unbroken run that live messages can keep appending to. This is how
+# many of the newest messages that takes, plus a few above the target
+# for context, as a limit for get_messages(), counted in the same
+# timestamp-then-id order get_messages() sorts by. None if the message
+# isn't in that channel; capped so a jump years back can't load the
+# whole history at once (the client says so if the target misses out).
+JUMP_CONTEXT_MESSAGES = 20
+JUMP_MAX_MESSAGES = 1000
+
+def limit_through_message(channel, message_id):
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        c = conn.cursor()
+        c.execute('SELECT timestamp FROM messages WHERE id = ? AND channel = ?', (message_id, channel))
+        row = c.fetchone()
+        if not row:
+            return None
+        c.execute('''SELECT COUNT(*) FROM messages
+                     WHERE channel = ? AND (timestamp > ? OR (timestamp = ? AND id >= ?))''',
+                  (channel, row[0], row[0], message_id))
+        newer_inclusive = c.fetchone()[0]
+    finally:
+        conn.close()
+    return max(100, min(newer_inclusive + JUMP_CONTEXT_MESSAGES, JUMP_MAX_MESSAGES))
+
 def get_messages(limit=100, channel='general', before_id=None):
     conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
@@ -2580,6 +2607,11 @@ def admin_import():
 def get_messages_api():
     channel = request.args.get('channel', 'general')
     before_id = request.args.get('before_id', type=int)
+    through_id = request.args.get('through_id', type=int)
+    if through_id is not None and before_id is None:
+        limit = limit_through_message(channel, through_id)
+        if limit is not None:
+            return jsonify(get_messages(limit=limit, channel=channel))
     return jsonify(get_messages(channel=channel, before_id=before_id))
 
 @app.route('/api/emojis')
