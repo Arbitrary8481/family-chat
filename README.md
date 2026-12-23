@@ -492,6 +492,7 @@ See [CHANGELOG.md](family-chat/CHANGELOG.md) for detailed version history.
 
 **Recent Highlights:**
 
+- **v2.58.1** — Clicking a search result or a pinned message takes you to it, however far back it is
 - **v2.58.0** — An optional Christmas theme with twinkling lights and falling snow, turned on per person in Settings
 - **v2.57.1** — Pinch, double-tap and drag to zoom into photos in the image viewer, including in the Home Assistant app
 - **v2.57.0** — Home Assistant 2026.11 updates: notify entities (Telegram bot, Discord) for notifications, a warning when your notification device is gone, and calendar groups and read-only calendars handled properly

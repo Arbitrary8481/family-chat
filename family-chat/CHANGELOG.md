@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.58.1
+
+### Fixed
+- **Search results take you to the message.** Only the newest 100 messages of a channel are loaded when you open it, so clicking a search result for anything older found nothing and left you at the bottom of the chat. Clicking a result now loads the channel back to that message, scrolls to it and highlights it, in whichever channel it's in. Results from up to 1,000 messages back can be reached; for anything older, or a message that's been deleted, you're told it couldn't be found instead of being dropped at the bottom.
+- **Pinned messages too.** Clicking an older pinned message had the same problem, and it's fixed the same way.
+
 ## 2.58.0
 
 ### Added
